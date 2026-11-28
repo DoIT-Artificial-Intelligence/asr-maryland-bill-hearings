@@ -74,4 +74,6 @@ We use the same text cleanup as the Open ASR Leaderboard before counting errors.
 
 ## License
 
-This repository does not have a code license yet. The dataset is CC0. The fine-tuned model is based on [nvidia/parakeet-tdt-0.6b-v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), which uses the CC-BY-4.0 license.
+The code is released under the [MIT License](LICENSE). The dataset is CC0.
+
+The fine-tuned model is published at [stateofmaryland/parakeet-tdt-0.6b-v2-maryland-bill-hearings](https://huggingface.co/stateofmaryland/parakeet-tdt-0.6b-v2-maryland-bill-hearings). It is based on [nvidia/parakeet-tdt-0.6b-v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2), so it uses the same CC-BY-4.0 license.
