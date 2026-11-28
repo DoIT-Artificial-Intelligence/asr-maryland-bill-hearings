@@ -8,3 +8,4 @@ results/logs/
 results/*.log
 __pycache__/
 .venv/
+results/hf/

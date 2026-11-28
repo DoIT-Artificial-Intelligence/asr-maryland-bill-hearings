@@ -49,10 +49,9 @@ def add_meta(fn):
     del mo.metadata_props[:]
     for k, v in meta.items():
         p = mo.metadata_props.add(); p.key, p.value = k, str(v)
-    if fn.startswith("encoder"):
-        onnx.save(mo, fn, save_as_external_data=True, all_tensors_to_one_file=True,
-                  location=fn.replace(".onnx", "") + ".weights")
-    else:
+    if fn == "encoder.onnx":  # fp32 encoder is over the 2 GB protobuf limit
+        onnx.save(mo, fn, save_as_external_data=True, all_tensors_to_one_file=True, location="encoder.weights")
+    else:  # int8 fits in one file; external data breaks loading from the Hugging Face cache (symlinks)
         onnx.save(mo, fn)
 
 for name in ["encoder", "decoder", "joiner"]:
