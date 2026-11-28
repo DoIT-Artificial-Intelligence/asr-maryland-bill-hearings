@@ -9,3 +9,7 @@ results/*.log
 __pycache__/
 .venv/
 results/hf/
+# Browser demo: built and copied files (rebuild with web/build_wasm.sh)
+web/site/sherpa-onnx-*
+web/build_wasm.log
+gradio-app/silero_vad.onnx

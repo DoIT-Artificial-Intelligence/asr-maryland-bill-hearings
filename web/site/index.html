@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maryland bill hearings speech-to-text</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<main>
+  <h1>Maryland bill hearings speech-to-text</h1>
+  <p>Turn a recording of a Maryland General Assembly hearing into text. The speech model runs in your web browser.
+     <strong>Your audio stays on your device.</strong> We don't upload or store it.</p>
+
+  <section aria-labelledby="step1">
+    <h2 id="step1">Step 1: Load the model</h2>
+    <p>The model is a one-time download of about 660 MB. Your browser saves it, so it loads faster next time.
+       Use a computer with a fast connection. Phones may not have enough memory.</p>
+    <button id="loadBtn" type="button">Load the model</button>
+    <progress id="progress" max="662000000" value="0" hidden></progress>
+    <p id="loadStatus" role="status" aria-live="polite"></p>
+  </section>
+
+  <section aria-labelledby="step2">
+    <h2 id="step2">Step 2: Choose a recording</h2>
+    <p>Upload an audio or video file (WAV, MP3, M4A, FLAC, or MP4), or record from your microphone.
+       Recordings can be up to 60 minutes long.</p>
+    <div class="row">
+      <label class="file" for="fileInput">Upload a file
+        <input id="fileInput" type="file" accept="audio/*,video/*" disabled>
+      </label>
+      <button id="recordBtn" type="button" disabled>Record from microphone</button>
+      <button id="sampleBtn" type="button" disabled>Try a sample clip</button>
+    </div>
+    <p id="workStatus" role="status" aria-live="polite"></p>
+  </section>
+
+  <section aria-labelledby="step3">
+    <h2 id="step3">Step 3: Read, copy, or download the text</h2>
+    <p>Download subtitles to add captions to a video. SRT files work with YouTube, video players, and most video editors.</p>
+    <label for="stamped">Transcript with start times</label>
+    <textarea id="stamped" rows="14" readonly></textarea>
+    <div class="row">
+      <button id="copyBtn" type="button" disabled>Copy text</button>
+      <button id="srtBtn" type="button" disabled>Download subtitles (SRT)</button>
+      <button id="downloadBtn" type="button" disabled>Download as a text file</button>
+    </div>
+    <p class="note">The model makes mistakes, especially with names, numbers, and people talking at the same time.
+       Have a person check the text before you use it as an official record.</p>
+  </section>
+
+  <footer>
+    <p>This tool uses the <a href="https://huggingface.co/stateofmaryland/parakeet-tdt-0.6b-v2-maryland-bill-hearings">Maryland bill hearings speech model</a>.
+       It is NVIDIA's Parakeet TDT 0.6B v2, fine-tuned on Maryland bill hearings. On our test hearings it gets about 3 of every 100 words wrong.
+       <a href="https://github.com/DoIT-Artificial-Intelligence/asr-maryland-bill-hearings">See how we tested it.</a>
+       It runs with <a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a>.</p>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
