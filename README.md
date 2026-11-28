@@ -49,6 +49,7 @@ The benchmark clips also appear in the dataset's 100-hour set. We removed every 
 | `ft/` | Fine-tune Parakeet, export it for CPU, and test it |
 | `results/` | Transcripts from every model (`hyp/`), scores, and training logs |
 | `web/` | The browser demo (runs the model with WebAssembly) and its build script |
+| `blog/` | A blog post about the project, as HTML for embedding in Google Sites |
 
 ## Reproduce the results
 

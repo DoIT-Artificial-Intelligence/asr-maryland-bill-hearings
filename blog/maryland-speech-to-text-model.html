@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  .md-stt { max-width: 46rem; margin: 0 auto; padding: 0.5rem 1rem 2rem;
+            font: 17px/1.6 "Source Sans Pro", "Segoe UI", Roboto, Arial, sans-serif; color: #1b1b1b; }
+  .md-stt h1 { font-size: 1.9rem; line-height: 1.25; margin: 0.5rem 0 0.75rem; }
+  .md-stt h2 { font-size: 1.35rem; margin: 2rem 0 0.5rem; }
+  .md-stt p, .md-stt li { margin: 0.5rem 0; }
+  .md-stt a { color: #0b4f9c; }
+  .md-stt .lede { font-size: 1.1rem; }
+  .md-stt .cta { display: inline-block; margin: 0.5rem 0.5rem 0.5rem 0; padding: 0.55rem 1rem; border-radius: 4px;
+                 background: #8a1b0f; color: #fff; text-decoration: none; font-weight: 600; }
+  .md-stt .cta.alt { background: #fff; color: #8a1b0f; border: 2px solid #8a1b0f; }
+  .md-stt table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; font-size: 0.95rem; }
+  .md-stt th, .md-stt td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid #d0d0d0; }
+  .md-stt td.num, .md-stt th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .md-stt tr.ours td { background: #fff4d6; font-weight: 600; }
+  .md-stt .note { color: #4a4a4a; font-size: 0.92rem; }
+  .md-stt .box { background: #f4f4f4; border-left: 6px solid #8a1b0f; padding: 0.6rem 1rem; margin: 1rem 0; }
+  .md-stt code { background: #f0f0f0; padding: 0.05rem 0.3rem; border-radius: 3px; font-size: 0.92em; }
+</style>
+</head>
+<body>
+<article class="md-stt">
+
+<h1>A speech-to-text model for Maryland bill hearings</h1>
+
+<p class="lede">The Maryland General Assembly holds many hours of committee hearings on bills, and the videos are public on YouTube. Accurate transcripts make hearings easier to search, quote, and follow. I wanted to know: what's the best way to turn these hearings into text, and can it run on a normal laptop?</p>
+
+<p>So I tested 32 speech-to-text models and set-ups, fine-tuned a small open model on Maryland hearings, and made a free web page where anyone can try it.</p>
+
+<p>
+  <a class="cta" href="https://huggingface.co/spaces/stateofmaryland/maryland-bill-hearings-asr" target="_blank" rel="noopener">Try it in your browser</a>
+  <a class="cta alt" href="https://huggingface.co/stateofmaryland/parakeet-tdt-0.6b-v2-maryland-bill-hearings" target="_blank" rel="noopener">Get the model</a>
+</p>
+
+<h2>The test</h2>
+
+<p>I used the <a href="https://huggingface.co/datasets/stateofmaryland/maryland-bill-hearings" target="_blank" rel="noopener">Maryland bill hearings dataset</a>. Its 1-hour test set has 30 clips from 10 hearings, each with a reference transcript.</p>
+
+<p>I scored each model by <strong>word error rate (WER)</strong>: the share of words it gets wrong. Lower is better. A WER of 3% means about 3 mistakes in every 100 words.</p>
+
+<p>I tried paid cloud services, open models I ran on cloud GPUs (Whisper, Parakeet, and NVIDIA's new Nemotron), and YouTube's own captions. Here are some of the results:</p>
+
+<table>
+  <thead><tr><th>Model</th><th>Runs on</th><th class="num">WER</th></tr></thead>
+  <tbody>
+    <tr><td>Microsoft MAI-Transcribe-2</td><td>Cloud service (paid)</td><td class="num">1.02%</td></tr>
+    <tr><td>NVIDIA Nemotron 3.5 Transcribe (30B)</td><td>Large GPU</td><td class="num">2.81%</td></tr>
+    <tr class="ours"><td>My fine-tuned Parakeet (0.6B)</td><td>GPU</td><td class="num">3.06%</td></tr>
+    <tr><td>Google gemini-3.5-transcribe</td><td>Cloud service (paid)</td><td class="num">3.26%</td></tr>
+    <tr class="ours"><td>My fine-tuned Parakeet, compressed</td><td>Laptop CPU</td><td class="num">3.39%</td></tr>
+    <tr><td>YouTube automatic captions</td><td>YouTube</td><td class="num">5.04%</td></tr>
+    <tr><td>NVIDIA Parakeet 0.6B v2 (before fine-tuning)</td><td>GPU</td><td class="num">5.52%</td></tr>
+    <tr><td>OpenAI Whisper medium.en</td><td>GPU</td><td class="num">6.25%</td></tr>
+    <tr><td>OpenAI Whisper large-v3</td><td>GPU</td><td class="num">10.37%</td></tr>
+  </tbody>
+</table>
+<p class="note">All 32 results, and the code, are in the <a href="https://github.com/DoIT-Artificial-Intelligence/asr-maryland-bill-hearings" target="_blank" rel="noopener">GitHub repository</a>.</p>
+
+<p>Two things surprised me. First, the biggest Whisper model did worse than the medium English-only one, because it kept adding words that weren't said. Second, YouTube's captions beat every small open model I tried, until I fine-tuned one.</p>
+
+<h2>Fine-tuning a small model</h2>
+
+<p>The cloud services were the most accurate, but you pay per hour of audio and the audio leaves your computer. I wanted something free and small enough to run on a laptop.</p>
+
+<p>I picked NVIDIA's <a href="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2" target="_blank" rel="noopener">Parakeet TDT 0.6B v2</a>. It was already fast and fairly accurate. Its main weakness was skipping words, especially when people talked over each other.</p>
+
+<p>Fine-tuning means training an existing model a little more on your own data. I trained Parakeet on 81 hours of Maryland hearings. Training took about 35 minutes on 8 NVIDIA H100 GPUs in Google Cloud.</p>
+
+<div class="box">
+  <p><strong>Keeping the test fair.</strong> The test clips also appear in the dataset's training set. So I removed all 10 test hearings from the training data. The model never heard any of them during training.</p>
+</div>
+
+<p>The result: errors dropped from <strong>5.52% to 3.06%</strong>, a 45% cut. Skipped words fell from 368 to 91. The fine-tuned model comes close to Nemotron, a model 50 times its size, and makes about 40% fewer errors than YouTube's captions.</p>
+
+<h2>Running on a laptop</h2>
+
+<p>I compressed the model (to "int8", which stores numbers in less space) and ran it on my laptop's CPU, with no graphics card. Accuracy only slipped from 3.06% to 3.39%. It transcribed <strong>1 hour of audio in about 3 minutes</strong>.</p>
+
+<h2>Try it yourself</h2>
+
+<p>I put the model on a <a href="https://huggingface.co/spaces/stateofmaryland/maryland-bill-hearings-asr" target="_blank" rel="noopener">free web page on Hugging Face</a>. The model runs in your web browser, so <strong>your audio never leaves your computer</strong>.</p>
+
+<ol>
+  <li>Select <strong>Load the model</strong>. It's a one-time download of about 660 MB.</li>
+  <li>Upload a recording (audio or video, up to 60 minutes), record from your microphone, or try a sample clip.</li>
+  <li>Read the transcript, press play to hear the recording while each word lights up, or download subtitles (SRT) to add captions to a video.</li>
+</ol>
+
+<p class="note">In the browser, a 10-minute recording takes about 2.5 minutes. It works best on a computer; phones may not have enough memory.</p>
+
+<h2>What's next</h2>
+
+<ul>
+  <li><strong>Better captions on YouTube.</strong> The General Assembly could add these subtitle files to its own videos, which would give every viewer better captions than the automatic ones.</li>
+  <li><strong>More training data.</strong> The most accurate service (1% WER) could transcribe more hearings, and the small model could learn from those transcripts.</li>
+  <li><strong>Names and bill numbers.</strong> These cause many of the remaining errors. A list of legislators' names could help the model spell them right.</li>
+</ul>
+
+<h2>Limitations</h2>
+
+<ul>
+  <li>The test set is only 10 hearings, so results may differ for other committees or rooms.</li>
+  <li>The model still makes the most mistakes when people talk at the same time.</li>
+  <li>Have a person check any transcript before you use it as an official record.</li>
+</ul>
+
+<h2>Links</h2>
+
+<ul>
+  <li>Demo: <a href="https://huggingface.co/spaces/stateofmaryland/maryland-bill-hearings-asr" target="_blank" rel="noopener">huggingface.co/spaces/stateofmaryland/maryland-bill-hearings-asr</a></li>
+  <li>Model: <a href="https://huggingface.co/stateofmaryland/parakeet-tdt-0.6b-v2-maryland-bill-hearings" target="_blank" rel="noopener">huggingface.co/stateofmaryland/parakeet-tdt-0.6b-v2-maryland-bill-hearings</a></li>
+  <li>Dataset: <a href="https://huggingface.co/datasets/stateofmaryland/maryland-bill-hearings" target="_blank" rel="noopener">huggingface.co/datasets/stateofmaryland/maryland-bill-hearings</a></li>
+  <li>Code and full results: <a href="https://github.com/DoIT-Artificial-Intelligence/asr-maryland-bill-hearings" target="_blank" rel="noopener">github.com/DoIT-Artificial-Intelligence/asr-maryland-bill-hearings</a></li>
+</ul>
+
+
+</article>
+</body>
+</html>
