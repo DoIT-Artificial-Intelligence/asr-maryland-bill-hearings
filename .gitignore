@@ -1,0 +1,11 @@
+# Data (download with scripts/prepare_data.py)
+data/
+# Large model files (published on Hugging Face instead)
+results/*.nemo
+results/onnx/
+# Local run logs (contain machine paths)
+results/logs/
+results/*.log
+__pycache__/
+.venv/
+results/hf/
