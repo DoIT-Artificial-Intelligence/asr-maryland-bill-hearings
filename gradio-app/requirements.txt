@@ -1,3 +1,0 @@
-sherpa-onnx
-numpy
-huggingface_hub

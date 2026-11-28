@@ -49,7 +49,6 @@ The benchmark clips also appear in the dataset's 100-hour set. We removed every 
 | `ft/` | Fine-tune Parakeet, export it for CPU, and test it |
 | `results/` | Transcripts from every model (`hyp/`), scores, and training logs |
 | `web/` | The browser demo (runs the model with WebAssembly) and its build script |
-| `gradio-app/` | A server version of the demo, for Hugging Face plans that host Gradio apps |
 
 ## Reproduce the results
 
