@@ -112,6 +112,16 @@ let baseName = "transcript";
 // ---- Play along: highlight each word as the recording plays ----
 let words = [];        // {start, end, el}, in time order
 let mediaEl = null, mediaUrl = null, current = -1;
+let mediaReady = false;  // the player stays locked until the transcript is finished
+
+function lockMedia(locked) {
+  mediaReady = !locked;
+  if (!mediaEl) return;
+  mediaEl.classList.toggle("pending", locked);
+  mediaEl.tabIndex = locked ? -1 : 0;
+  if (locked) mediaEl.setAttribute("aria-disabled", "true"); else mediaEl.removeAttribute("aria-disabled");
+  $("playNote").hidden = !locked;
+}
 let kLine = null, kWord = null;  // the paragraph and word being built
 
 function setMedia(url, isVideo) {
@@ -127,9 +137,13 @@ function setMedia(url, isVideo) {
   const sync = () => highlight(mediaEl.currentTime);
   mediaEl.addEventListener("timeupdate", sync);
   mediaEl.addEventListener("seeked", sync);
-  mediaEl.addEventListener("play", () => requestAnimationFrame(tick));
+  mediaEl.addEventListener("play", () => {
+    if (!mediaReady) { mediaEl.pause(); return; }  // e.g. a keyboard media key
+    requestAnimationFrame(tick);
+  });
   $("karaoke").innerHTML = "";
   words = []; current = -1; kLine = null; kWord = null;
+  lockMedia(true);
   $("player").hidden = false;
 }
 
@@ -190,7 +204,7 @@ function addWords(start, end, tokens, timestamps) {
 
 $("karaoke").addEventListener("click", (e) => {
   const w = e.target.closest(".w");
-  if (!w || !mediaEl) return;
+  if (!w || !mediaEl || !mediaReady) return;
   mediaEl.currentTime = words[+w.dataset.i].start;
   mediaEl.play();
 });
@@ -228,6 +242,7 @@ worker.onmessage = (e) => {
     if (m.index + 1 < m.total) $("workStatus").textContent = "Transcribing part " + (m.index + 2) + " of " + m.total + "...";
   } else if (m.type === "done") {
     busy = false;
+    lockMedia(false);
     setInputs(true);
     $("copyBtn").disabled = $("downloadBtn").disabled = $("srtBtn").disabled = lines.length === 0;
     $("workStatus").textContent = "Done. Transcribed " + (m.audioSeconds / 60).toFixed(1) + " minutes of audio in " + Math.round(m.seconds) + " seconds.";
