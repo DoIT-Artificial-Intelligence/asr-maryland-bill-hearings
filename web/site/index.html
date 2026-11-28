@@ -26,7 +26,8 @@
     <h2 id="step2">Step 2: Choose a recording</h2>
     <p>Upload an audio or video file (WAV, MP3, M4A, FLAC, or MP4), or record from your microphone.
        Recordings can be up to 60 minutes long.</p>
-    <div class="row choices">
+    <p id="lockNote" class="lock-note" role="status" aria-live="polite">Load the model in Step 1 first. These buttons turn on when it's ready.</p>
+    <div class="row choices" id="choices">
       <label class="file" for="fileInput">Upload a file
         <input id="fileInput" type="file" accept="audio/*,video/*" disabled>
       </label>
