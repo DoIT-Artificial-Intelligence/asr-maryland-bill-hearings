@@ -38,8 +38,14 @@
   </section>
 
   <section aria-labelledby="step3">
-    <h2 id="step3">Step 3: Read, copy, or download the text</h2>
+    <h2 id="step3">Step 3: Play, read, copy, or download the text</h2>
     <p>Download subtitles to add captions to a video. SRT files work with YouTube, video players, and most video editors.</p>
+    <div id="player" hidden>
+      <h3>Play along</h3>
+      <p>Press play to hear the recording. Each word lights up as it's spoken. Select any word to jump to it.</p>
+      <div id="mediaBox"></div>
+      <div id="karaoke" class="karaoke" role="region" aria-label="Transcript that follows the recording" tabindex="0"></div>
+    </div>
     <label for="stamped">Transcript with start times</label>
     <textarea id="stamped" rows="14" readonly></textarea>
     <div class="row">

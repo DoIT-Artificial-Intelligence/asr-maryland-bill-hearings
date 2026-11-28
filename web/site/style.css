@@ -15,6 +15,17 @@ button[disabled], .file.disabled { background: #e8e8e8; color: #555; border: 2px
 .lock-note { background: #fff4d6; border-left: 6px solid #b07a00; padding: 0.6rem 0.9rem; margin: 0.75rem 0; }
 .lock-note.flash { outline: 3px solid #b07a00; }
 .lock-note[hidden] { display: none; }
+h3 { font-size: 1.15rem; margin: 1rem 0 0.25rem; }
+.media { width: 100%; margin: 0.5rem 0; }
+video.media { max-height: 22rem; background: #000; }
+.karaoke { position: relative; max-height: 20rem; overflow-y: auto; background: #fff; border: 1px solid #8c8c8c;
+           border-radius: 4px; padding: 0.5rem 0.9rem; margin-bottom: 1rem; }
+.karaoke p { margin: 0.4rem 0; }
+.karaoke .ts { color: var(--muted); font-size: 0.85rem; margin-right: 0.4rem; font-variant-numeric: tabular-nums; }
+.karaoke .w { cursor: pointer; border-radius: 3px; }
+.karaoke .w:hover { text-decoration: underline; }
+/* The word being spoken: yellow highlight plus a thick underline, so it doesn't rely on colour alone. */
+.karaoke .w.now { background: #ffd84d; color: #000; text-decoration: underline 3px; box-shadow: 0 0 0 2px #ffd84d; }
 .file input { position: absolute; left: -9999px; }
 .file:focus-within, button:focus { outline: 3px solid #000; outline-offset: 2px; }
 .row { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0.75rem 0; }
