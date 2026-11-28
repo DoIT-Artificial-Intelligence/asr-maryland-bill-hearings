@@ -4,6 +4,8 @@ This repository tests how well speech-to-text models transcribe Maryland General
 
 Automatic speech recognition (ASR) means software that turns speech into text.
 
+**[Try the model in your browser.](https://huggingface.co/spaces/stateofmaryland/maryland-bill-hearings-asr)** Your audio stays on your device.
+
 ## Main results
 
 We tested models on the 1-hour benchmark set of the [Maryland bill hearings dataset](https://huggingface.co/datasets/stateofmaryland/maryland-bill-hearings). The set has 30 clips from 10 hearings.
@@ -46,6 +48,8 @@ The benchmark clips also appear in the dataset's 100-hour set. We removed every 
 | `gpu/` | Run open models (Whisper, Parakeet, Nemotron) on cloud GPUs |
 | `ft/` | Fine-tune Parakeet, export it for CPU, and test it |
 | `results/` | Transcripts from every model (`hyp/`), scores, and training logs |
+| `web/` | The browser demo (runs the model with WebAssembly) and its build script |
+| `gradio-app/` | A server version of the demo, for Hugging Face plans that host Gradio apps |
 
 ## Reproduce the results
 
