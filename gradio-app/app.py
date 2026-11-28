@@ -3,7 +3,9 @@
 Runs the int8 ONNX export of stateofmaryland/parakeet-tdt-0.6b-v2-maryland-bill-hearings
 on CPU with sherpa-onnx. Silero VAD splits long audio into speech segments.
 """
+import re
 import subprocess
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -78,6 +80,72 @@ def speech_segments(samples: np.ndarray, target_s: float = 60.0):
     return [(a / SR, samples[a:b]) for a, b in chunks]
 
 
+MAX_CHARS, MAX_SECONDS, LINE_CHARS, TAIL = 76, 7.0, 42, 0.6
+# Titles and abbreviations that end in a period but don't end a sentence.
+ABBREV = re.compile(r"\b(Mr|Mrs|Ms|Dr|Sen|Del|Rep|Gov|Lt|Gen|St|Jr|Sr|No|vs|Prof|Hon)\.$", re.I)
+
+
+def ends_sentence(s):
+    s = s.strip()
+    return s.endswith((".", "?", "!")) and not ABBREV.search(s)
+
+
+def make_cues(start, end, tokens, timestamps):
+    """Subtitle cues: break at sentence ends, or before a cue passes 76 characters or 7 seconds."""
+    cues, text, t0, t_last = [], "", None, None
+
+    def close(next_start):
+        nonlocal text, t0
+        if text.strip():
+            cues.append((t0, min(next_start, t_last + TAIL), text.strip()))
+        text, t0 = "", None
+
+    for i, (tok, ts) in enumerate(zip(tokens, timestamps)):
+        t = start + ts
+        new_word = tok.startswith(" ") or not text
+        if new_word and t0 is not None and (len(text) + len(tok) > MAX_CHARS or t - t0 > MAX_SECONDS):
+            # Don't strand the last 1-3 words of a sentence on their own; let this cue run a bit long instead.
+            j, rest = i, ""
+            while j < len(tokens):
+                rest += tokens[j]
+                if ends_sentence(text + rest):
+                    break
+                j += 1
+            ends_soon = j < len(tokens) and len(rest.split()) <= 3 and len(text) + len(rest) <= MAX_CHARS + 12
+            if not ends_soon:
+                close(t)
+        if t0 is None:
+            t0 = t
+        text += tok
+        t_last = t
+        if ends_sentence(text):
+            close(start + timestamps[i + 1] if i + 1 < len(tokens) else end)
+    close(end)
+    return cues
+
+
+def wrap(text):
+    """Two lines, split nearest the middle where both lines fit in 42 characters."""
+    if len(text) <= LINE_CHARS:
+        return text
+    spaces = [i for i, c in enumerate(text) if c == " "]
+    if not spaces:
+        return text
+    fits = [i for i in spaces if i <= LINE_CHARS and len(text) - i - 1 <= LINE_CHARS]
+    i = min(fits or spaces, key=lambda i: abs(i - len(text) / 2))
+    return text[:i] + "\n" + text[i + 1:]
+
+
+def srt_time(sec):
+    ms = max(0, round(sec * 1000))
+    return f"{ms // 3600000:02d}:{ms % 3600000 // 60000:02d}:{ms % 60000 // 1000:02d},{ms % 1000:03d}"
+
+
+def to_srt(cues):
+    return "\n".join(f"{n}\n{srt_time(a)} --> {srt_time(max(b, a + 0.3))}\n{wrap(t)}\n"
+                     for n, (a, b, t) in enumerate(cues, 1))
+
+
 def stamp(sec: float) -> str:
     h, rem = divmod(int(sec), 3600)
     m, s = divmod(rem, 60)
@@ -97,7 +165,7 @@ def transcribe(path):
     t0 = time.perf_counter()
     segs = speech_segments(samples)
     if not segs:
-        return "", "", "We didn't hear any speech in this recording."
+        return "", "", None, "We didn't hear any speech in this recording."
     streams = []
     for _, seg in segs:
         s = recognizer.create_stream()
@@ -115,14 +183,19 @@ def transcribe(path):
             if t_start is None:
                 t_start = st + ts
             cur += tok
-            if cur.rstrip().endswith((".", "?", "!")):
+            if ends_sentence(cur):
                 lines.append(f"[{stamp(t_start)}] {cur.strip()}")
                 cur, t_start = "", None
         if cur.strip():
             lines.append(f"[{stamp(t_start)}] {cur.strip()}")
     stamped = "\n".join(lines)
+    cues = []
+    for (st, seg), s in zip(segs, streams):
+        cues += make_cues(st, st + len(seg) / SR, s.result.tokens, s.result.timestamps)
+    srt_path = Path(tempfile.mkdtemp()) / (Path(path).stem + ".srt")
+    srt_path.write_text(to_srt(cues), encoding="utf-8")
     info = f"Transcribed {minutes:.1f} minutes of audio in {took:.0f} seconds."
-    return full, stamped, info
+    return full, stamped, str(srt_path), info
 
 
 EXAMPLES = sorted(str(p) for p in Path("examples").glob("*.flac"))
@@ -149,7 +222,8 @@ Have a person check the text before you use it as an official record.
         full = gr.Textbox(label="Transcript", lines=12, buttons=["copy"])
     with gr.Tab("Text with times"):
         stamped = gr.Textbox(label="Transcript with start times", lines=12, buttons=["copy"])
-    btn.click(transcribe, inputs=audio, outputs=[full, stamped, info])
+    srt_file = gr.File(label="Subtitles (SRT) for YouTube, video players, and video editors")
+    btn.click(transcribe, inputs=audio, outputs=[full, stamped, srt_file, info])
     if EXAMPLES:
         gr.Examples(EXAMPLES, inputs=audio, label="Sample hearing clips")
     gr.Markdown(

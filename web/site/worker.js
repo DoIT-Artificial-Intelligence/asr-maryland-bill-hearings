@@ -125,7 +125,7 @@ function transcribe(samples) {
     recognizer.decode(stream);
     const r = recognizer.getResult(stream);
     stream.free();
-    postMessage({ type: "chunk", index: i, total: spans.length, start: a / SR,
+    postMessage({ type: "chunk", index: i, total: spans.length, start: a / SR, end: b / SR,
                   text: r.text || "", tokens: r.tokens || [], timestamps: r.timestamps || [] });
   });
   postMessage({ type: "done", seconds: (performance.now() - t0) / 1000, audioSeconds: samples.length / SR });

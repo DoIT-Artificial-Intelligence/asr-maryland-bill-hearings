@@ -1,8 +1,12 @@
 const $ = (id) => document.getElementById(id);
+// Titles and abbreviations that end in a period but don't end a sentence.
+const ABBREV = /\b(Mr|Mrs|Ms|Dr|Sen|Del|Rep|Gov|Lt|Gen|St|Jr|Sr|No|vs|Prof|Hon)\.$/i;
+const endsSentence = (s) => /[.?!]$/.test(s.trim()) && !ABBREV.test(s.trim());
 const SR = 16000;
 const MAX_MINUTES = 60;
 const worker = new Worker("worker.js");
 let lines = [];
+let cues = [];  // subtitle cues: {start, end, text}
 let busy = false;
 
 function setInputs(enabled) {
@@ -26,10 +30,75 @@ function sentences(start, tokens, timestamps) {
   tokens.forEach((tok, i) => {
     if (t === null) t = start + (timestamps[i] || 0);
     cur += tok;
-    if (/[.?!]\s*$/.test(cur)) { out.push("[" + stamp(t) + "] " + cur.trim()); cur = ""; t = null; }
+    if (endsSentence(cur)) { out.push("[" + stamp(t) + "] " + cur.trim()); cur = ""; t = null; }
   });
   if (cur.trim()) out.push("[" + stamp(t) + "] " + cur.trim());
   return out;
+}
+
+// Subtitle cues: break at sentence ends, or before a cue passes 76 characters or 7 seconds.
+// Words start with a space in the model's tokens, so we only break between words.
+const MAX_CHARS = 76, MAX_SECONDS = 7, LINE_CHARS = 42, TAIL = 0.6;  // 76 leaves room to split into two 42-character lines
+function makeCues(start, end, tokens, timestamps) {
+  const out = [];
+  let text = "", t0 = null, tLast = null;
+  const close = (nextStart) => {
+    if (!text.trim()) return;
+    out.push({ start: t0, end: Math.min(nextStart, tLast + TAIL), text: text.trim() });
+    text = ""; t0 = null;
+  };
+  tokens.forEach((tok, i) => {
+    const t = start + (timestamps[i] || 0);
+    const newWord = tok.startsWith(" ") || text === "";
+    if (newWord && t0 !== null && (text.length + tok.length > MAX_CHARS || t - t0 > MAX_SECONDS)) {
+      // Don't strand the last 1-3 words of a sentence on their own; let this cue run a bit long instead.
+      let j = i, rest = "";
+      while (j < tokens.length) { rest += tokens[j]; if (endsSentence(text + rest)) break; j++; }
+      const endsSoon = j < tokens.length && rest.trim().split(/\s+/).length <= 3 && text.length + rest.length <= MAX_CHARS + 12;
+      if (!endsSoon) close(t);
+    }
+    if (t0 === null) t0 = t;
+    text += tok;
+    tLast = t;
+    if (endsSentence(text)) {
+      const next = i + 1 < tokens.length ? start + timestamps[i + 1] : end;
+      close(next);
+    }
+  });
+  close(end);
+  return out;
+}
+
+// Wrap a cue onto two lines. Prefer the split nearest the middle where both lines fit in 42 characters.
+function wrap(text) {
+  if (text.length <= LINE_CHARS) return text;
+  const mid = text.length / 2;
+  let best = -1, bestFits = false;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== " ") continue;
+    const fits = i <= LINE_CHARS && text.length - i - 1 <= LINE_CHARS;
+    if (best < 0 || (fits && !bestFits) || (fits === bestFits && Math.abs(i - mid) < Math.abs(best - mid))) { best = i; bestFits = fits; }
+  }
+  return best < 0 ? text : text.slice(0, best) + "\n" + text.slice(best + 1);
+}
+
+function srtTime(sec) {
+  const ms = Math.max(0, Math.round(sec * 1000));
+  const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), s = Math.floor((ms % 60000) / 1000);
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  return p(h) + ":" + p(m) + ":" + p(s) + "," + p(ms % 1000, 3);
+}
+
+function toSrt(list) {
+  return list.map((c, i) => (i + 1) + "\n" + srtTime(c.start) + " --> " + srtTime(Math.max(c.end, c.start + 0.3)) + "\n" + wrap(c.text) + "\n").join("\n");
+}
+
+let baseName = "transcript";
+function download(text, name, type) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  a.click();
 }
 
 worker.onmessage = (e) => {
@@ -51,13 +120,14 @@ worker.onmessage = (e) => {
     if (!m.total) { busy = false; setInputs(true); }
   } else if (m.type === "chunk") {
     lines.push(...sentences(m.start, m.tokens, m.timestamps));
+    cues.push(...makeCues(m.start, m.end, m.tokens, m.timestamps));
     $("stamped").value = lines.join("\n");
     $("stamped").scrollTop = $("stamped").scrollHeight;
     if (m.index + 1 < m.total) $("workStatus").textContent = "Transcribing part " + (m.index + 2) + " of " + m.total + "...";
   } else if (m.type === "done") {
     busy = false;
     setInputs(true);
-    $("copyBtn").disabled = $("downloadBtn").disabled = lines.length === 0;
+    $("copyBtn").disabled = $("downloadBtn").disabled = $("srtBtn").disabled = lines.length === 0;
     $("workStatus").textContent = "Done. Transcribed " + (m.audioSeconds / 60).toFixed(1) + " minutes of audio in " + Math.round(m.seconds) + " seconds.";
   } else if (m.type === "error") {
     busy = false;
@@ -90,8 +160,9 @@ async function run(arrayBuffer) {
   busy = true;
   setInputs(false);
   lines = [];
+  cues = [];
   $("stamped").value = "";
-  $("copyBtn").disabled = $("downloadBtn").disabled = true;
+  $("copyBtn").disabled = $("downloadBtn").disabled = $("srtBtn").disabled = true;
   $("workStatus").textContent = "Reading the recording...";
   let samples;
   try {
@@ -113,11 +184,12 @@ async function run(arrayBuffer) {
 
 $("fileInput").onchange = async () => {
   const f = $("fileInput").files[0];
-  if (f) run(await f.arrayBuffer());
+  if (f) { baseName = f.name.replace(/\.[^.]+$/, "") || "transcript"; run(await f.arrayBuffer()); }
   $("fileInput").value = "";
 };
 
 $("sampleBtn").onclick = async () => {
+  baseName = "sample-clip";
   $("workStatus").textContent = "Getting the sample clip...";
   run(await (await fetch("examples/house-rules-committee.flac")).arrayBuffer());
 };
@@ -133,6 +205,7 @@ $("recordBtn").onclick = async () => {
     recorder.onstop = async () => {
       stream.getTracks().forEach((t) => t.stop());
       $("recordBtn").textContent = "Record from microphone";
+      baseName = "recording";
       run(await new Blob(chunksRec).arrayBuffer());
     };
     recorder.start();
@@ -149,9 +222,5 @@ $("copyBtn").onclick = async () => {
   $("workStatus").textContent = "Copied the text.";
 };
 
-$("downloadBtn").onclick = () => {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([$("stamped").value], { type: "text/plain" }));
-  a.download = "transcript.txt";
-  a.click();
-};
+$("downloadBtn").onclick = () => download($("stamped").value, baseName + ".txt", "text/plain");
+$("srtBtn").onclick = () => download(toSrt(cues), baseName + ".srt", "application/x-subrip");
