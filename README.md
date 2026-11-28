@@ -20,16 +20,18 @@ We tested models on the 1-hour benchmark set of the [Maryland bill hearings data
 | model-x | 3.12% | 2.82% | 4.30% | 1.93% | 110 / 121 / 65 | 3.85 | 0.0318 | 0 |
 | gemini-3.5-transcribe | 3.26% | 2.74% | 5.28% | 2.07% | 103 / 101 / 105 | 4.89 | 0.0404 | 0 |
 | parakeet-tdt-0.6b-v2-mdft-onnx-int8-cpu | 3.39% | 3.03% | 4.76% | 2.01% | 125 / 119 / 77 | 6.27 | 0.0517 | 0 |
+| youtube-auto-captions | 5.04% | 4.72% | 6.30% | 3.54% | 157 / 199 / 122 | None | None | 0 |
 | parakeet-tdt-0.6b-v2 | 5.52% | 4.69% | 8.71% | 3.66% | 116 / 368 / 39 | 0.51 | 0.0042 | 0 |
 | whisper-medium.en | 6.25% | 5.91% | 7.53% | 4.14% | 178 / 319 / 95 | 14.73 | 0.1215 | 0 |
 | whisper-large-v3 | 10.37% | 9.13% | 15.16% | 8.44% | 96 / 350 / 537 | 31.04 | 0.2561 | 0 |
 
-Selected rows. See [results/summary.md](results/summary.md) for all 31 models and runs. "model-x" is an early-access model we can't name.
+Selected rows. See [results/summary.md](results/summary.md) for all 32 models and runs. "model-x" is an early-access model we can't name.
 
 Key findings:
 
 - Our fine-tuned model (`parakeet-tdt-0.6b-v2-mdft`) cuts errors from 5.52% to 3.06%. It matches models more than 50 times its size.
 - On a laptop CPU, the compressed (int8) version scores 3.39%. It transcribes 1 hour of audio in about 3 minutes.
+- YouTube's automatic captions score 5.04%. Our fine-tuned model makes about 40% fewer errors. Captions come from `scripts/run_youtube.py`, which cuts each video's captions to the clip's time window.
 - The fine-tuned model still struggles most when people talk over each other ("overlap" column).
 
 ## How we kept the test fair
@@ -40,7 +42,7 @@ The benchmark clips also appear in the dataset's 100-hour set. We removed every 
 
 | Folder | What it holds |
 |:--|:--|
-| `scripts/` | Download data, call API models, and score results |
+| `scripts/` | Download data, call API models, get YouTube captions, and score results |
 | `gpu/` | Run open models (Whisper, Parakeet, Nemotron) on cloud GPUs |
 | `ft/` | Fine-tune Parakeet, export it for CPU, and test it |
 | `results/` | Transcripts from every model (`hyp/`), scores, and training logs |
