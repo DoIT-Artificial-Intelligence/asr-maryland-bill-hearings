@@ -8,14 +8,28 @@ const worker = new Worker("worker.js");
 let lines = [];
 let cues = [];  // subtitle cues: {start, end, text}
 let busy = false;
+let modelReady = false;
 
 function setInputs(enabled) {
   $("fileInput").disabled = !enabled;
   $("fileInput").parentElement.classList.toggle("disabled", !enabled);
   $("recordBtn").disabled = !enabled;
   $("sampleBtn").disabled = !enabled;
+  $("choices").classList.toggle("locked", !modelReady);
+  $("lockNote").hidden = modelReady;
 }
 setInputs(false);
+
+// Clicking a locked box explains why and takes you to Step 1.
+$("choices").addEventListener("click", () => {
+  if (modelReady) return;
+  const note = $("lockNote");
+  note.textContent = $("loadBtn").disabled
+    ? "The model is still loading. These buttons turn on when it's ready."
+    : "Load the model in Step 1 first. These buttons turn on when it's ready.";
+  note.classList.remove("flash"); void note.offsetWidth; note.classList.add("flash");
+  if (!$("loadBtn").disabled) { $("loadBtn").scrollIntoView({ behavior: "smooth", block: "center" }); $("loadBtn").focus(); }
+});
 
 function stamp(sec) {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
@@ -114,6 +128,7 @@ worker.onmessage = (e) => {
     $("progress").hidden = true;
     $("loadStatus").textContent = m.fromCache ? "The model is ready. (Loaded from your browser's saved copy.)" : "The model is ready.";
     $("loadBtn").textContent = "Model loaded";
+    modelReady = true;
     setInputs(true);
   } else if (m.type === "chunks") {
     $("workStatus").textContent = m.total ? "Transcribing part 1 of " + m.total + "..." : "We didn't hear any speech in this recording.";
@@ -138,6 +153,7 @@ worker.onmessage = (e) => {
 
 $("loadBtn").onclick = () => {
   $("loadBtn").disabled = true;
+  $("lockNote").textContent = "The model is loading. These buttons turn on when it's ready.";
   $("progress").hidden = false;
   $("loadStatus").textContent = "Starting the download...";
   worker.postMessage({ type: "load" });
