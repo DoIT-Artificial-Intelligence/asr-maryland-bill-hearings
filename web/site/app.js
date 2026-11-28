@@ -108,6 +108,92 @@ function toSrt(list) {
 }
 
 let baseName = "transcript";
+
+// ---- Play along: highlight each word as the recording plays ----
+let words = [];        // {start, end, el}, in time order
+let mediaEl = null, mediaUrl = null, current = -1;
+let kLine = null, kWord = null;  // the paragraph and word being built
+
+function setMedia(url, isVideo) {
+  if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
+  mediaUrl = url;
+  $("mediaBox").innerHTML = "";
+  mediaEl = document.createElement(isVideo ? "video" : "audio");
+  mediaEl.controls = true;
+  mediaEl.preload = "metadata";
+  mediaEl.className = "media";
+  mediaEl.src = url;
+  $("mediaBox").appendChild(mediaEl);
+  const sync = () => highlight(mediaEl.currentTime);
+  mediaEl.addEventListener("timeupdate", sync);
+  mediaEl.addEventListener("seeked", sync);
+  mediaEl.addEventListener("play", () => requestAnimationFrame(tick));
+  $("karaoke").innerHTML = "";
+  words = []; current = -1; kLine = null; kWord = null;
+  $("player").hidden = false;
+}
+
+function tick() {
+  if (!mediaEl || mediaEl.paused || mediaEl.ended) return;
+  highlight(mediaEl.currentTime);
+  requestAnimationFrame(tick);
+}
+
+function highlight(t) {
+  // Last word that started at or before t (binary search); none during long pauses.
+  let lo = 0, hi = words.length - 1, idx = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (words[mid].start <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1; }
+  if (idx >= 0 && t > words[idx].end + 1.0) idx = -1;
+  if (idx === current) return;
+  if (current >= 0) { words[current].el.classList.remove("now"); words[current].el.removeAttribute("aria-current"); }
+  current = idx;
+  if (idx < 0) return;
+  const el = words[idx].el, box = $("karaoke");
+  el.classList.add("now");
+  el.setAttribute("aria-current", "true");
+  if (el.offsetTop < box.scrollTop || el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight) {
+    box.scrollTop = el.offsetTop - box.clientHeight / 3;
+  }
+}
+
+function addWords(start, end, tokens, timestamps) {
+  const box = $("karaoke");
+  let lastT = start;
+  tokens.forEach((tok, i) => {
+    const t = start + (timestamps[i] || 0);
+    lastT = t;
+    if (!kLine) {
+      kLine = document.createElement("p");
+      const ts = document.createElement("span");
+      ts.className = "ts";
+      ts.textContent = stamp(t);
+      kLine.appendChild(ts);
+      box.appendChild(kLine);
+      kWord = null;
+    }
+    if (!kWord || tok.startsWith(" ")) {
+      if (words.length) words[words.length - 1].end = Math.min(words[words.length - 1].end, t);
+      if (kWord) kLine.appendChild(document.createTextNode(" "));
+      kWord = document.createElement("span");
+      kWord.className = "w";
+      kWord.dataset.i = words.length;
+      kWord.textContent = tok.trim();
+      kLine.appendChild(kWord);
+      words.push({ start: t, end: Infinity, el: kWord });
+    } else {
+      kWord.textContent += tok;
+    }
+    if (endsSentence(kLine.textContent)) { kLine = null; kWord = null; }
+  });
+  if (words.length) words[words.length - 1].end = Math.min(end, lastT + TAIL);
+}
+
+$("karaoke").addEventListener("click", (e) => {
+  const w = e.target.closest(".w");
+  if (!w || !mediaEl) return;
+  mediaEl.currentTime = words[+w.dataset.i].start;
+  mediaEl.play();
+});
 function download(text, name, type) {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type }));
@@ -136,6 +222,7 @@ worker.onmessage = (e) => {
   } else if (m.type === "chunk") {
     lines.push(...sentences(m.start, m.tokens, m.timestamps));
     cues.push(...makeCues(m.start, m.end, m.tokens, m.timestamps));
+    addWords(m.start, m.end, m.tokens, m.timestamps);
     $("stamped").value = lines.join("\n");
     $("stamped").scrollTop = $("stamped").scrollHeight;
     if (m.index + 1 < m.total) $("workStatus").textContent = "Transcribing part " + (m.index + 2) + " of " + m.total + "...";
@@ -171,9 +258,10 @@ async function to16kMono(arrayBuffer) {
   return (await off.startRendering()).getChannelData(0);
 }
 
-async function run(arrayBuffer) {
+async function run(arrayBuffer, url, isVideo = false) {
   if (busy) return;
   busy = true;
+  setMedia(url, isVideo);
   setInputs(false);
   lines = [];
   cues = [];
@@ -200,14 +288,18 @@ async function run(arrayBuffer) {
 
 $("fileInput").onchange = async () => {
   const f = $("fileInput").files[0];
-  if (f) { baseName = f.name.replace(/\.[^.]+$/, "") || "transcript"; run(await f.arrayBuffer()); }
+  if (f) {
+    baseName = f.name.replace(/\.[^.]+$/, "") || "transcript";
+    run(await f.arrayBuffer(), URL.createObjectURL(f), f.type.startsWith("video/"));
+  }
   $("fileInput").value = "";
 };
 
 $("sampleBtn").onclick = async () => {
   baseName = "sample-clip";
   $("workStatus").textContent = "Getting the sample clip...";
-  run(await (await fetch("examples/house-rules-committee.flac")).arrayBuffer());
+  const url = "examples/house-rules-committee.flac";
+  run(await (await fetch(url)).arrayBuffer(), url);
 };
 
 let recorder = null, chunksRec = [];
@@ -222,7 +314,8 @@ $("recordBtn").onclick = async () => {
       stream.getTracks().forEach((t) => t.stop());
       $("recordBtn").textContent = "Record from microphone";
       baseName = "recording";
-      run(await new Blob(chunksRec).arrayBuffer());
+      const blob = new Blob(chunksRec, { type: recorder.mimeType });
+      run(await blob.arrayBuffer(), URL.createObjectURL(blob));
     };
     recorder.start();
     $("fileInput").disabled = $("sampleBtn").disabled = true;
