@@ -124,13 +124,27 @@ function lockMedia(locked) {
 }
 let kLine = null, kWord = null;  // the paragraph and word being built
 
-function setMedia(url, isVideo) {
-  if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
-  mediaUrl = url;
+// If the browser can't play the original file (iPhone Safari can't play some formats, such as
+// FLAC or WebM), play a WAV copy of the decoded audio instead. WAV plays everywhere.
+let wavUrl = null, mediaFailed = false;
+
+function wavBlob(s) {
+  const n = s.length, v = new DataView(new ArrayBuffer(44 + n * 2));
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); str(8, "WAVE");
+  str(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  str(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s[i])) * 0x7fff, true);
+  return new Blob([v], { type: "audio/wav" });
+}
+
+function buildMedia(tag, url) {
   $("mediaBox").innerHTML = "";
-  mediaEl = document.createElement(isVideo ? "video" : "audio");
+  mediaEl = document.createElement(tag);
   mediaEl.controls = true;
   mediaEl.preload = "metadata";
+  mediaEl.playsInline = true;
   mediaEl.className = "media";
   mediaEl.src = url;
   $("mediaBox").appendChild(mediaEl);
@@ -141,6 +155,30 @@ function setMedia(url, isVideo) {
     if (!mediaReady) { mediaEl.pause(); return; }  // e.g. a keyboard media key
     requestAnimationFrame(tick);
   });
+  mediaEl.addEventListener("error", () => { if (url !== wavUrl) { mediaFailed = true; useWavFallback(); } });
+}
+
+function useWavFallback() {
+  if (!mediaFailed || !wavUrl || !mediaEl || mediaEl.dataset.fallback) return;
+  const wasVideo = mediaEl.tagName === "VIDEO";
+  buildMedia("audio", wavUrl);
+  mediaEl.dataset.fallback = "1";
+  lockMedia(!mediaReady);  // keep the current locked or unlocked state
+  if (wasVideo) {
+    const p = document.createElement("p");
+    p.className = "note";
+    p.textContent = "This browser can't play the video, so the player uses its sound only.";
+    $("mediaBox").appendChild(p);
+  }
+}
+
+function setMedia(url, isVideo) {
+  if (mediaUrl && mediaUrl.startsWith("blob:")) URL.revokeObjectURL(mediaUrl);
+  if (wavUrl) URL.revokeObjectURL(wavUrl);
+  mediaUrl = url;
+  wavUrl = null;
+  mediaFailed = false;
+  buildMedia(isVideo ? "video" : "audio", url);
   $("karaoke").innerHTML = "";
   words = []; current = -1; kLine = null; kWord = null;
   lockMedia(true);
@@ -297,6 +335,8 @@ async function run(arrayBuffer, url, isVideo = false) {
     $("workStatus").textContent = "This recording is " + Math.round(minutes) + " minutes long. The limit is " + MAX_MINUTES + " minutes.";
     return;
   }
+  wavUrl = URL.createObjectURL(wavBlob(samples));  // before samples move to the worker
+  useWavFallback();
   $("workStatus").textContent = "Finding speech in the recording...";
   worker.postMessage({ type: "transcribe", samples }, [samples.buffer]);
 }
