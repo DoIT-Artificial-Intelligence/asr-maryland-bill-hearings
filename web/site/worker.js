@@ -17,50 +17,103 @@ importScripts("sherpa-onnx-asr.js", "sherpa-onnx-vad.js", "sherpa-onnx-wasm-main
 
 let recognizer = null;
 
-async function fetchCached(url, onBytes) {
+// Write a response body straight into the wasm file system, one chunk at a time.
+// Phones (iPhone especially) kill the tab if the 652 MB encoder is held in memory more than once,
+// so we never join the chunks into one big array or copy the whole file.
+async function bodyToFS(resp, path, onBytes) {
+  const FS = Module.FS;
+  const stream = FS.open(path, "w");
+  try {
+    const total = Number(resp.headers.get("content-length")) || 0;
+    if (total) FS.ftruncate(stream.fd, total);  // allocate once, at the right size
+    const reader = resp.body.getReader();
+    let pos = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      FS.write(stream, value, 0, value.length, pos);
+      pos += value.length;
+      onBytes(value.length);
+    }
+    if (total && pos !== total) throw new Error("Download was cut short for " + path + " (" + pos + " of " + total + " bytes)");
+  } finally {
+    FS.close(stream);
+  }
+}
+
+// Copy a saved file into the wasm file system in 1 MB slices. Browsers keep large saved files
+// on disk, so only a little is in memory at a time.
+async function blobToFS(blob, path, onBytes) {
+  const FS = Module.FS, SLICE = 1024 * 1024;
+  const stream = FS.open(path, "w");
+  try {
+    FS.ftruncate(stream.fd, blob.size);
+    for (let pos = 0; pos < blob.size; pos += SLICE) {
+      const part = new Uint8Array(await blob.slice(pos, pos + SLICE).arrayBuffer());
+      FS.write(stream, part, 0, part.length, pos);
+      onBytes(part.length);
+    }
+  } finally {
+    FS.close(stream);
+  }
+}
+
+// Download a file straight into the browser's saved copy (Cache API), counting bytes for the
+// progress bar. The browser writes to disk as the data arrives, so it never piles up in memory.
+// (Splitting the download to save a copy while also reading it could buffer the whole 652 MB
+// encoder in memory whenever saving fell behind.)
+async function downloadToCache(cache, url, onBytes) {
+  const resp = await fetch(url);
+  if (!resp.ok) throw new Error("Download failed (" + resp.status + ") for " + url);
+  const counted = resp.body.pipeThrough(new TransformStream({
+    transform(chunk, ctl) { onBytes(chunk.length); ctl.enqueue(chunk); },
+  }));
+  await cache.put(url, new Response(counted, { headers: resp.headers }));
+}
+
+// Puts the file at path in the wasm file system. Returns true if it came from the saved copy.
+async function fetchToFS(url, path, onBytes) {
   let cache = null;
   try { cache = await caches.open(CACHE); } catch (e) { /* cache not available */ }
   if (cache) {
-    const hit = await cache.match(url);
-    if (hit) {
-      const buf = new Uint8Array(await hit.arrayBuffer());
-      onBytes(buf.length, true);
-      return buf;
+    let hit = await cache.match(url), fresh = false, counted = 0;
+    if (!hit) {
+      try {
+        await downloadToCache(cache, url, (n) => { counted += n; onBytes(n); });
+        hit = await cache.match(url);
+        fresh = true;
+      } catch (e) {
+        postMessage({ type: "warn", text: "Couldn't save " + url.split("/").pop() + " for next time: " + e });
+        try { await cache.delete(url); } catch (e2) { /* ignore */ }
+      }
     }
+    if (hit) {
+      try {
+        // A fresh download already moved the progress bar, so don't count it twice.
+        await blobToFS(await hit.blob(), path, fresh ? () => {} : onBytes);
+        return !fresh;
+      } catch (e) {
+        await cache.delete(url);  // a damaged saved copy: download it again below
+      }
+    }
+    onBytes(-counted);  // undo progress from a download we couldn't keep
   }
+  // No saved copy possible (for example, private browsing): stream straight into the file system.
   const resp = await fetch(url);
   if (!resp.ok) throw new Error("Download failed (" + resp.status + ") for " + url);
-  // Stream a copy straight into the cache while we read the other copy for progress.
-  const saving = cache
-    ? cache.put(url, resp.clone()).catch((e) => postMessage({ type: "warn", text: "Couldn't save " + url.split("/").pop() + " for next time: " + e }))
-    : Promise.resolve();
-  const reader = resp.body.getReader();
-  const parts = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    n += value.length;
-    onBytes(value.length, false);
-  }
-  const buf = new Uint8Array(n);
-  let off = 0;
-  for (const p of parts) { buf.set(p, off); off += p.length; }
-  await saving;
-  return buf;
+  await bodyToFS(resp, path, onBytes);
+  return false;
 }
 
 async function load() {
   await runtimeReady;
   let loaded = 0, fromCache = true;
   for (const f of FILES) {
-    const data = await fetchCached(MODEL_BASE + f, (bytes, cached) => {
+    const cached = await fetchToFS(MODEL_BASE + f, "/m-" + f, (bytes) => {
       loaded += bytes;
-      fromCache = fromCache && cached;
       postMessage({ type: "progress", loaded });
     });
-    Module.FS.writeFile("/m-" + f, data);
+    fromCache = fromCache && cached;
   }
   postMessage({ type: "status", text: "Starting the model..." });
   recognizer = new OfflineRecognizer({
